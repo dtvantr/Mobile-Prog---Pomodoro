@@ -14,7 +14,8 @@ data class HabitItemUi(
     val habit: HabitEntity,
     val isCompletedOnSelectedDate: Boolean,
     val currentStreak: Int,
-    val bestStreak: Int
+    val bestStreak: Int,
+    val completedIsoDates: Set<String> = emptySet()
 )
 
 data class HabitsUiState(
@@ -22,5 +23,6 @@ data class HabitsUiState(
     val weekDates: List<LocalDate> = DateUtils.lastNDays(7),
     val searchQuery: String = "",
     val filter: HabitFilter = HabitFilter.ALL,
-    val items: List<HabitItemUi> = emptyList()
+    val items: List<HabitItemUi> = emptyList(),
+    val hasAnyHabit: Boolean = false
 )

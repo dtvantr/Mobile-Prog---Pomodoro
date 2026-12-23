@@ -1,5 +1,10 @@
 package com.example.focusflow.feature_habits
 
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -32,21 +40,26 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -55,28 +68,50 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.focusflow.core.data.local.HabitEntity
 import com.example.focusflow.core.di.AppContainer
 import com.example.focusflow.core.util.DateUtils
+import com.example.focusflow.feature_habits.reminder.HabitReminderScheduler
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+/** Số ngày hiển thị mỗi tuần, bắt đầu từ Thứ Hai. Đổi thành 5 để chỉ hiện T2 -> T6. */
+private const val WEEK_DAYS_SHOWN = 7
+private const val WEEK_PAGE_COUNT = 1000
+private const val WEEK_CENTER_PAGE = WEEK_PAGE_COUNT / 2
+private val weekRangeFormatter = DateTimeFormatter.ofPattern("dd/MM")
 
 @Composable
 fun HabitsScreen(
     appContainer: AppContainer,
     viewModel: HabitsViewModel = viewModel(
-        factory = HabitsViewModel.Factory(appContainer.repository)
+        factory = HabitsViewModel.Factory(
+            appContainer.repository,
+            HabitReminderScheduler(LocalContext.current)
+        )
     )
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val
+            state by viewModel.uiState.collectAsStateWithLifecycle()
     var editingHabit by remember { mutableStateOf<HabitEntity?>(null) }
     var showAddEditDialog by remember { mutableStateOf(false) }
     var habitPendingDelete by remember { mutableStateOf<HabitEntity?>(null) }
+    var detailHabitId by remember { mutableStateOf<Long?>(null) }
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingHabit = null
-                    showAddEditDialog = true
+            // Không cho tạo thói quen mới khi đang xem một ngày trong quá khứ
+            if (!state.selectedDate.isBefore(DateUtils.today())) {
+                FloatingActionButton(
+                    onClick = {
+                        editingHabit = null
+                        showAddEditDialog = true
+                    }
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Thêm thói quen")
                 }
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Thêm thói quen")
             }
         }
     ) { innerPadding ->
@@ -93,38 +128,11 @@ fun HabitsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Thanh Lịch tuần 7 ngày gần nhất
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                state.weekDates.forEach { date ->
-                    val isSelected = date == state.selectedDate
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { viewModel.selectDate(date) }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = DateUtils.formatDayOfWeekVi(date),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = date.dayOfMonth.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
+            // Thanh Lịch tuần: T2 -> CN, vuốt ngang để xem tuần trước / tuần sau
+            WeekPager(
+                selectedDate = state.selectedDate,
+                onSelectDate = viewModel::selectDate
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -157,7 +165,11 @@ fun HabitsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Chưa có thói quen nào.\nBấm dấu + để tạo thói quen mới!",
+                        text = if (state.hasAnyHabit) {
+                            "Không có thói quen nào cho ngày này."
+                        } else {
+                            "Chưa có thói quen nào.\nBấm dấu + để tạo thói quen mới!"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -170,7 +182,9 @@ fun HabitsScreen(
                     items(state.items, key = { it.habit.id }) { item ->
                         HabitCard(
                             item = item,
+                            canToggle = !state.selectedDate.isAfter(DateUtils.today()),
                             onToggle = { viewModel.toggleHabitCompletion(item.habit.id) },
+                            onOpenDetail = { detailHabitId = item.habit.id },
                             onEdit = {
                                 editingHabit = item.habit
                                 showAddEditDialog = true
@@ -186,10 +200,29 @@ fun HabitsScreen(
     if (showAddEditDialog) {
         HabitFormDialog(
             initialHabit = editingHabit,
+            canScheduleExactAlarms = viewModel.canScheduleExactAlarms(),
             onDismiss = { showAddEditDialog = false },
-            onSave = { name, desc, colorHex, mask ->
-                viewModel.saveHabit(editingHabit, name, desc, colorHex, mask)
+            onSave = { name, desc, colorHex, mask, reminderOn, hour, minute ->
+                viewModel.saveHabit(editingHabit, name, desc, colorHex, mask, reminderOn, hour, minute)
                 showAddEditDialog = false
+            }
+        )
+    }
+
+    // Bottom sheet chi tiết: lấy item mới nhất từ state để số liệu tự cập nhật
+    val detailItem = detailHabitId?.let { id -> state.items.firstOrNull { it.habit.id == id } }
+    if (detailItem != null) {
+        HabitDetailSheet(
+            item = detailItem,
+            onDismiss = { detailHabitId = null },
+            onEdit = {
+                detailHabitId = null
+                editingHabit = detailItem.habit
+                showAddEditDialog = true
+            },
+            onDelete = {
+                detailHabitId = null
+                habitPendingDelete = detailItem.habit
             }
         )
     }
@@ -221,12 +254,17 @@ fun HabitsScreen(
 @Composable
 private fun HabitCard(
     item: HabitItemUi,
+    canToggle: Boolean,
     onToggle: () -> Unit,
+    onOpenDetail: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val habit = item.habit
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onOpenDetail,
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -235,7 +273,8 @@ private fun HabitCard(
         ) {
             Checkbox(
                 checked = item.isCompletedOnSelectedDate,
-                onCheckedChange = { onToggle() }
+                onCheckedChange = { onToggle() },
+                enabled = canToggle // Không cho tick trước các ngày tương lai
             )
             Box(
                 modifier = Modifier
@@ -273,6 +312,22 @@ private fun HabitCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium
                     )
+                    val remindHour = habit.reminderHour
+                    val remindMinute = habit.reminderMinute
+                    if (habit.isReminderEnabled && remindHour != null && remindMinute != null) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Notifications,
+                            contentDescription = "Giờ nhắc",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            text = formatTime(remindHour, remindMinute),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
             }
             IconButton(onClick = onEdit) {
@@ -288,14 +343,27 @@ private fun HabitCard(
 @Composable
 private fun HabitFormDialog(
     initialHabit: HabitEntity?,
+    canScheduleExactAlarms: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, colorHex: Long, mask: String) -> Unit
+    onSave: (
+        name: String,
+        description: String,
+        colorHex: Long,
+        mask: String,
+        reminderEnabled: Boolean,
+        reminderHour: Int,
+        reminderMinute: Int
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf(initialHabit?.name ?: "") }
     var description by remember { mutableStateOf(initialHabit?.description ?: "") }
     var selectedColor by remember { mutableLongStateOf(initialHabit?.colorHex ?: 0xFF4F46E5) }
     var daysMask by remember { mutableStateOf(initialHabit?.targetDaysMask ?: "1111111") }
     var showError by remember { mutableStateOf(false) }
+    var reminderEnabled by remember { mutableStateOf(initialHabit?.isReminderEnabled ?: false) }
+    var reminderHour by remember { mutableIntStateOf(initialHabit?.reminderHour ?: 20) }
+    var reminderMinute by remember { mutableIntStateOf(initialHabit?.reminderMinute ?: 0) }
+    val context = LocalContext.current
 
     val palette = listOf(0xFF4F46E5, 0xFF059669, 0xFF0284C7, 0xFFD97706, 0xFFE11D48)
     val dayLabels = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
@@ -377,7 +445,71 @@ private fun HabitFormDialog(
                         }
                     }
                 }
-                // TODO (TV2 - Nâng cao): Thêm Switch bật nhắc nhở + TimePicker chọn giờ/phút
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Notifications,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Nhắc nhở",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = reminderEnabled,
+                        onCheckedChange = { reminderEnabled = it }
+                    )
+                }
+                if (reminderEnabled) {
+                    OutlinedButton(
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, hour, minute ->
+                                    reminderHour = hour
+                                    reminderMinute = minute
+                                },
+                                reminderHour,
+                                reminderMinute,
+                                true
+                            ).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Giờ nhắc: ${formatTime(reminderHour, reminderMinute)}")
+                    }
+                    if (!daysMask.contains('1')) {
+                        Text(
+                            text = "Chưa chọn ngày mục tiêu nào nên sẽ không có nhắc nhở.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (!canScheduleExactAlarms && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Text(
+                            text = "Chưa cấp quyền báo thức chính xác, nhắc nhở có thể trễ vài phút.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                )
+                            }
+                        ) {
+                            Text("Cấp quyền")
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -386,7 +518,15 @@ private fun HabitFormDialog(
                     if (name.isBlank()) {
                         showError = true
                     } else {
-                        onSave(name, description, selectedColor, daysMask)
+                        onSave(
+                            name,
+                            description,
+                            selectedColor,
+                            daysMask,
+                            reminderEnabled,
+                            reminderHour,
+                            reminderMinute
+                        )
                     }
                 }
             ) {
@@ -399,4 +539,111 @@ private fun HabitFormDialog(
             }
         }
     )
+}
+
+private fun formatTime(hour: Int, minute: Int): String =
+    String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
+
+private fun mondayOf(date: LocalDate): LocalDate =
+    date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+@Composable
+private fun WeekPager(
+    selectedDate: LocalDate,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val today = remember { DateUtils.today() }
+    val thisMonday = remember(today) { mondayOf(today) }
+    val pagerState = rememberPagerState(
+        initialPage = WEEK_CENTER_PAGE +
+            ChronoUnit.WEEKS.between(thisMonday, mondayOf(selectedDate)).toInt()
+    ) { WEEK_PAGE_COUNT }
+    val scope = rememberCoroutineScope()
+
+    val visibleMonday = thisMonday.plusWeeks((pagerState.currentPage - WEEK_CENTER_PAGE).toLong())
+    val visibleEnd = visibleMonday.plusDays((WEEK_DAYS_SHOWN - 1).toLong())
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${visibleMonday.format(weekRangeFormatter)} - ${visibleEnd.format(weekRangeFormatter)}",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        if (pagerState.currentPage != WEEK_CENTER_PAGE || selectedDate != today) {
+            TextButton(
+                onClick = {
+                    onSelectDate(today)
+                    scope.launch { pagerState.animateScrollToPage(WEEK_CENTER_PAGE) }
+                }
+            ) {
+                Text("Hôm nay")
+            }
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxWidth()
+    ) { page ->
+        val monday = thisMonday.plusWeeks((page - WEEK_CENTER_PAGE).toLong())
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            for (offset in 0 until WEEK_DAYS_SHOWN) {
+                val date = monday.plusDays(offset.toLong())
+                DayChip(
+                    date = date,
+                    isSelected = date == selectedDate,
+                    isToday = date == today,
+                    onClick = { onSelectDate(date) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayChip(
+    date: LocalDate,
+    isSelected: Boolean,
+    isToday: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = DateUtils.formatDayOfWeekVi(date),
+                style = MaterialTheme.typography.labelMedium,
+                color = when {
+                    isSelected -> Color.White
+                    isToday -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Text(
+                text = date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (isToday) FontWeight.Bold else null,
+                color = when {
+                    isSelected -> Color.White
+                    isToday -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+            )
+        }
+    }
 }
