@@ -1,95 +1,125 @@
 package com.example.focusflow.feature_pomodoro
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.focusflow.core.data.local.HabitEntity
 import com.example.focusflow.core.data.local.PomodoroMode
 import com.example.focusflow.core.data.preferences.AmbientSound
 import com.example.focusflow.core.data.preferences.UserPreferences
 import com.example.focusflow.core.data.preferences.UserPreferencesRepository
 import com.example.focusflow.core.data.repository.FocusFlowRepository
 import com.example.focusflow.core.util.DateUtils
+import com.example.focusflow.feature_pomodoro.service.PomodoroTimerMath
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
  * Thành viên 1 phụ trách module Pomodoro.
- *
- * TODO (TV1 - Nâng cao):
- * 1. Đồng bộ bộ đếm với PomodoroTimerService (Foreground Service) để chạy khi thoát app.
- * 2. Tích hợp MediaPlayer phát White Noise (res/raw) và Vibrator khi hết giờ.
+ * Điều phối giữa UI Compose, Preferences DataStore, Room và PomodoroTimerService chạy nền.
  */
 class PomodoroViewModel(
     private val repository: FocusFlowRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val engineController: PomodoroEngineController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PomodoroUiState())
     val uiState: StateFlow<PomodoroUiState> = _uiState.asStateFlow()
 
+    @Volatile
     private var latestPrefs = UserPreferences()
-    private var timerJob: Job? = null
+
+    @Volatile
+    private var latestHabits: List<HabitEntity> = emptyList()
+
+    private var isDraggingVolume = false
+    private var lastDispatchedServiceVolume = -1f
+    private var audioPersistJob: Job? = null
 
     init {
+        // Một nguồn duy nhất cập nhật cấu hình DataStore/Habits vào engine khi rảnh (hoặc khi chưa đè âm lượng)
         viewModelScope.launch {
             combine(
                 preferencesRepository.userPreferencesFlow,
-                repository.observeActiveHabits(),
-                repository.observeSessionsSince(DateUtils.todayIso())
-            ) { prefs, habits, todaySessions ->
-                Triple(prefs, habits, todaySessions)
-            }.collect { (prefs, habits, todaySessions) ->
+                repository.observeActiveHabits()
+            ) { prefs, habits ->
+                prefs to habits
+            }.collect { (prefs, habits) ->
                 latestPrefs = prefs
-                val focusCount = todaySessions.count { it.mode == PomodoroMode.FOCUS.name }
-                _uiState.update { state ->
-                    val updatedTotal = if (!state.isRunning && state.remainingSeconds == state.totalSeconds) {
-                        minutesForMode(state.mode, prefs) * 60
-                    } else {
-                        state.totalSeconds
-                    }
-                    val updatedRemaining = if (!state.isRunning && state.remainingSeconds == state.totalSeconds) {
-                        updatedTotal
-                    } else {
-                        state.remainingSeconds
-                    }
-                    state.copy(
-                        totalSeconds = updatedTotal,
-                        remainingSeconds = updatedRemaining,
-                        habits = habits,
-                        ambientSound = prefs.ambientSound,
-                        ambientVolume = prefs.ambientVolume,
-                        todayFocusSessions = focusCount
-                    )
+                latestHabits = habits
+                val engineSnap = engineController.snapshot.value
+                val defaultSec = PomodoroTimerMath.minutesForMode(engineSnap.mode, prefs) * 60
+                val selectedHabitName = engineSnap.selectedHabitId
+                    ?.let { id -> habits.firstOrNull { it.id == id }?.name }
+                val allowAudioSync = !isDraggingVolume && audioPersistJob?.isActive != true
+                engineController.syncIdlePreferences(
+                    defaultSecondsForMode = defaultSec,
+                    ambientSound = prefs.ambientSound,
+                    ambientVolume = prefs.ambientVolume,
+                    resolvedHabitName = selectedHabitName,
+                    syncAudioFromPrefs = allowAudioSync
+                )
+            }
+        }
+
+        // Hợp nhất trạng thái Service, thói quen và thống kê hôm nay ra UI không gây trễ DataStore lên Slider
+        viewModelScope.launch {
+            combine(
+                repository.observeActiveHabits(),
+                repository.observeSessionsSince(DateUtils.todayIso()),
+                engineController.snapshot
+            ) { habits, todaySessions, engine ->
+                val currentDayIso = DateUtils.todayIso()
+                val focusCount = todaySessions.count {
+                    it.date == currentDayIso && it.mode == PomodoroMode.FOCUS.name
                 }
+                val habitName = engine.selectedHabitId
+                    ?.let { id -> habits.firstOrNull { it.id == id }?.name }
+                    ?: engine.selectedHabitName
+
+                PomodoroUiState(
+                    mode = engine.mode,
+                    totalSeconds = engine.totalSeconds,
+                    remainingSeconds = engine.remainingSeconds,
+                    isRunning = engine.isRunning,
+                    hasActiveSession = engine.hasActiveSession,
+                    habits = habits,
+                    selectedHabitId = engine.selectedHabitId,
+                    selectedHabitName = habitName,
+                    ambientSound = engine.ambientSound,
+                    ambientVolume = engine.ambientVolume,
+                    todayFocusSessions = focusCount,
+                    completedEventId = engine.completedEventId,
+                    completedMessage = engine.lastCompletedMessage
+                )
+            }.collect { state ->
+                _uiState.value = state
             }
         }
     }
 
     fun selectMode(mode: PomodoroMode) {
-        timerJob?.cancel()
-        val seconds = minutesForMode(mode, latestPrefs) * 60
-        _uiState.update {
-            it.copy(
-                mode = mode,
-                totalSeconds = seconds,
-                remainingSeconds = seconds,
-                isRunning = false
-            )
-        }
+        val defaultSeconds = PomodoroTimerMath.minutesForMode(mode, latestPrefs) * 60
+        engineController.stopAndReset(mode, defaultSeconds)
     }
 
     fun selectHabit(habitId: Long?) {
-        _uiState.update { it.copy(selectedHabitId = habitId) }
+        val habitName = habitId?.let { id -> latestHabits.firstOrNull { it.id == id }?.name }
+        engineController.selectHabit(habitId, habitName)
     }
 
     fun toggleStartPause() {
-        if (_uiState.value.isRunning) {
+        val current = _uiState.value
+        if (current.isRunning) {
             pauseTimer()
         } else {
             startTimer()
@@ -97,72 +127,123 @@ class PomodoroViewModel(
     }
 
     fun startTimer() {
-        if (_uiState.value.isRunning) return
-        _uiState.update { it.copy(isRunning = true) }
+        val current = _uiState.value
+        if (current.isRunning) return
+        val startSeconds = if (current.hasActiveSession && current.remainingSeconds > 0) {
+            current.remainingSeconds
+        } else {
+            current.totalSeconds
+        }
+        lastDispatchedServiceVolume = current.ambientVolume
+        engineController.startOrResume(
+            mode = current.mode,
+            totalSeconds = current.totalSeconds,
+            remainingSeconds = startSeconds,
+            habitId = current.selectedHabitId,
+            habitName = current.selectedHabitName,
+            ambientSound = current.ambientSound,
+            ambientVolume = current.ambientVolume
+        )
+    }
 
-        // TODO (TV1 - Nâng cao): Gọi Context.startForegroundService() tới PomodoroTimerService
-        timerJob?.cancel()
-        timerJob = viewModelScope.launch {
-            while (_uiState.value.remainingSeconds > 0 && _uiState.value.isRunning) {
-                delay(1000L)
-                _uiState.update { state ->
-                    if (!state.isRunning) state else state.copy(remainingSeconds = (state.remainingSeconds - 1).coerceAtLeast(0))
-                }
+    fun pauseTimer() {
+        engineController.pause()
+    }
+
+    fun resetTimer() {
+        val mode = _uiState.value.mode
+        val defaultSeconds = PomodoroTimerMath.minutesForMode(mode, latestPrefs) * 60
+        engineController.stopAndReset(mode, defaultSeconds)
+    }
+
+    fun selectAmbientSound(sound: AmbientSound) {
+        val currentVol = engineController.snapshot.value.ambientVolume
+        isDraggingVolume = false
+        audioPersistJob?.cancel()
+        lastDispatchedServiceVolume = currentVol
+        engineController.updateAudio(sound, currentVol, notifyService = true)
+        audioPersistJob = viewModelScope.launch {
+            preferencesRepository.updateAmbientSound(sound, currentVol)
+        }
+    }
+
+    fun previewAmbientVolume(volume: Float) {
+        val clampedVol = volume.coerceIn(0f, 1f)
+        val sound = engineController.snapshot.value.ambientSound
+        isDraggingVolume = true
+        val shouldNotifyService = lastDispatchedServiceVolume < 0f ||
+            abs(clampedVol - lastDispatchedServiceVolume) >= 0.03f
+        if (shouldNotifyService) {
+            lastDispatchedServiceVolume = clampedVol
+        }
+        engineController.updateAudio(sound, clampedVol, notifyService = shouldNotifyService)
+
+        audioPersistJob?.cancel()
+        audioPersistJob = viewModelScope.launch {
+            delay(300L)
+            val finalSnap = engineController.snapshot.value
+            if (lastDispatchedServiceVolume != finalSnap.ambientVolume) {
+                lastDispatchedServiceVolume = finalSnap.ambientVolume
+                engineController.updateAudio(finalSnap.ambientSound, finalSnap.ambientVolume, notifyService = true)
             }
-            if (_uiState.value.remainingSeconds == 0 && _uiState.value.isRunning) {
-                onTimerCompleted()
+            try {
+                preferencesRepository.updateAmbientSound(finalSnap.ambientSound, finalSnap.ambientVolume)
+            } finally {
+                if (isActive) {
+                    isDraggingVolume = false
+                }
             }
         }
     }
 
-    fun pauseTimer() {
-        timerJob?.cancel()
-        _uiState.update { it.copy(isRunning = false) }
-    }
-
-    fun resetTimer() {
-        timerJob?.cancel()
-        val seconds = minutesForMode(_uiState.value.mode, latestPrefs) * 60
-        _uiState.update {
-            it.copy(
-                totalSeconds = seconds,
-                remainingSeconds = seconds,
-                isRunning = false
-            )
+    fun commitAmbientVolume() {
+        audioPersistJob?.cancel()
+        val snap = engineController.snapshot.value
+        lastDispatchedServiceVolume = snap.ambientVolume
+        engineController.updateAudio(snap.ambientSound, snap.ambientVolume, notifyService = true)
+        audioPersistJob = viewModelScope.launch {
+            try {
+                preferencesRepository.updateAmbientSound(snap.ambientSound, snap.ambientVolume)
+            } finally {
+                if (isActive) {
+                    isDraggingVolume = false
+                }
+            }
         }
     }
 
     fun updateAmbientSound(sound: AmbientSound, volume: Float) {
-        viewModelScope.launch {
-            preferencesRepository.updateAmbientSound(sound, volume)
+        val clampedVol = volume.coerceIn(0f, 1f)
+        audioPersistJob?.cancel()
+        lastDispatchedServiceVolume = clampedVol
+        engineController.updateAudio(sound, clampedVol, notifyService = true)
+        audioPersistJob = viewModelScope.launch {
+            try {
+                preferencesRepository.updateAmbientSound(sound, clampedVol)
+            } finally {
+                if (isActive) {
+                    isDraggingVolume = false
+                }
+            }
         }
     }
 
-    private suspend fun onTimerCompleted() {
-        val current = _uiState.value
-        val completedMinutes = (current.totalSeconds / 60).coerceAtLeast(1)
-        repository.recordPomodoroSession(
-            habitId = current.selectedHabitId,
-            mode = current.mode,
-            durationMinutes = completedMinutes
-        )
-        // TODO (TV1 - Nâng cao): Phát chuông báo / rung & gửi Notification hoàn thành
-        resetTimer()
-    }
-
-    private fun minutesForMode(mode: PomodoroMode, prefs: UserPreferences): Int = when (mode) {
-        PomodoroMode.FOCUS -> prefs.focusMinutes
-        PomodoroMode.SHORT_BREAK -> prefs.shortBreakMinutes
-        PomodoroMode.LONG_BREAK -> prefs.longBreakMinutes
+    fun clearCompletedMessage() {
+        engineController.clearCompletedMessage()
     }
 
     class Factory(
+        private val appContext: Context,
         private val repository: FocusFlowRepository,
         private val preferencesRepository: UserPreferencesRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return PomodoroViewModel(repository, preferencesRepository) as T
+            return PomodoroViewModel(
+                repository = repository,
+                preferencesRepository = preferencesRepository,
+                engineController = AndroidPomodoroEngineController(appContext)
+            ) as T
         }
     }
 }
