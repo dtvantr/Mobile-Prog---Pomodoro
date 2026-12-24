@@ -27,8 +27,6 @@ data class ComputedAnalytics(
  */
 object StatsCalculator {
 
-    const val HABIT_FILTER_FREE = -1L
-
     fun computeAnalytics(
         habits: List<HabitEntity>,
         logs: List<HabitLogEntity>,
@@ -53,37 +51,48 @@ object StatsCalculator {
             )
         }
 
-        val activeHabitIds = habits.map { it.id }.toSet()
+        val activeHabits = habits.filter { !it.isArchived }
+        val allHabitIds = habits.map { it.id }.toSet()
+        val activeHabitIds = activeHabits.map { it.id }.toSet()
+
         val logsByDate = logs
-            .filter { it.habitId in activeHabitIds }
+            .filter { it.habitId in allHabitIds }
             .groupBy { it.date }
 
-        val totalHabits = habits.size
-        val todayCompleted = logsByDate[todayIso]?.map { it.habitId }?.distinct()?.size ?: 0
+        val totalActiveHabits = activeHabits.size
+        val todayCompleted = logsByDate[todayIso]
+            ?.map { it.habitId }
+            ?.filter { it in activeHabitIds }
+            ?.distinct()
+            ?.size ?: 0
 
-        val weeklyCompletedCount = last7Days.sumOf { date ->
+        val weeklyCompletedActiveCount = last7Days.sumOf { date ->
             val iso = DateUtils.toIsoString(date)
-            logsByDate[iso]?.map { it.habitId }?.distinct()?.size ?: 0
+            logsByDate[iso]?.map { it.habitId }?.filter { it in activeHabitIds }?.distinct()?.size ?: 0
         }
-        val weeklyScheduledSlots = if (totalHabits == 0) 0 else {
+        val weeklyScheduledSlots = if (totalActiveHabits == 0) 0 else {
             last7Days.sumOf { date ->
-                habits.count { DateUtils.isScheduledForDay(it.targetDaysMask, date) }
+                activeHabits.count { DateUtils.isScheduledForDay(it.targetDaysMask, date) }
             }
         }
         val weeklyCompletionPercent = if (weeklyScheduledSlots == 0) {
             0
         } else {
-            ((weeklyCompletedCount * 100f) / weeklyScheduledSlots).toInt().coerceIn(0, 100)
+            ((weeklyCompletedActiveCount * 100f) / weeklyScheduledSlots).toInt().coerceIn(0, 100)
         }
 
+        // Heatmap giữ cả dữ liệu lịch sử của những thói quen đã được lưu trữ (isArchived = true)
         val heatmapCells = DateUtils.lastNDays(84, today).map { date ->
             val iso = DateUtils.toIsoString(date)
-            val doneCount = logsByDate[iso]?.map { it.habitId }?.distinct()?.size ?: 0
-            val ratio = if (totalHabits == 0) 0f else (doneCount.toFloat() / totalHabits).coerceIn(0f, 1f)
+            val doneIds = logsByDate[iso]?.map { it.habitId }?.distinct().orEmpty()
+            val doneCount = doneIds.size
+            val archivedDoneCount = doneIds.count { it !in activeHabitIds }
+            val totalForDay = totalActiveHabits + archivedDoneCount
+            val ratio = if (totalForDay == 0) 0f else (doneCount.toFloat() / totalForDay).coerceIn(0f, 1f)
             HeatmapCell(
                 date = date,
                 completedCount = doneCount,
-                totalHabits = totalHabits,
+                totalHabits = totalForDay,
                 completionRatio = ratio
             )
         }
@@ -94,7 +103,7 @@ object StatsCalculator {
             weeklyFocusMinutes = weeklyBars.sumOf { it.minutes },
             weeklyHabitCompletionPercent = weeklyCompletionPercent,
             todayHabitsCompleted = todayCompleted,
-            todayHabitsTotal = totalHabits,
+            todayHabitsTotal = totalActiveHabits,
             weeklyBars = weeklyBars,
             heatmapCells = heatmapCells
         )
@@ -102,9 +111,7 @@ object StatsCalculator {
 
     fun filterSessions(
         sessions: List<PomodoroSessionEntity>,
-        habitNameById: Map<Long, String>,
-        modeFilter: HistoryModeFilter,
-        habitFilterId: Long?
+        modeFilter: HistoryModeFilter
     ): List<SessionHistoryItem> {
         return sessions
             .asSequence()
@@ -116,19 +123,7 @@ object StatsCalculator {
                         session.mode == PomodoroMode.LONG_BREAK.name
                 }
             }
-            .filter { session ->
-                when (habitFilterId) {
-                    null -> true
-                    HABIT_FILTER_FREE -> session.habitId == null
-                    else -> session.habitId == habitFilterId
-                }
-            }
-            .map { session ->
-                SessionHistoryItem(
-                    session = session,
-                    habitName = session.habitId?.let { habitNameById[it] }
-                )
-            }
+            .map { session -> SessionHistoryItem(session = session) }
             .toList()
     }
 }

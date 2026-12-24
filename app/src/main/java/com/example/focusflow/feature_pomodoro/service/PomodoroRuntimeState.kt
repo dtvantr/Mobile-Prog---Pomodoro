@@ -94,6 +94,23 @@ object PomodoroTimerMath {
         PomodoroMode.LONG_BREAK -> prefs.longBreakMinutes
     }
 
+    fun secondsForMode(mode: PomodoroMode, prefs: UserPreferences): Int = when (mode) {
+        PomodoroMode.FOCUS -> prefs.focusSeconds
+        PomodoroMode.SHORT_BREAK -> prefs.shortBreakSeconds
+        PomodoroMode.LONG_BREAK -> prefs.longBreakSeconds
+    }
+
+    fun formatDurationSummary(totalSeconds: Int): String {
+        val safe = totalSeconds.coerceAtLeast(1)
+        return if (safe < 60) {
+            "$safe giây"
+        } else {
+            val mins = safe / 60
+            val secs = safe % 60
+            if (secs == 0) "$mins phút" else "${mins}p ${secs}s"
+        }
+    }
+
     fun buildNotificationContent(
         mode: PomodoroMode,
         remainingSeconds: Int,
@@ -407,7 +424,7 @@ open class PomodoroStateHolder {
             if (expectedSessionToken <= lastClaimedCompletionToken) return null
 
             lastClaimedCompletionToken = expectedSessionToken
-            val completedMinutes = (state.totalSeconds / 60).coerceAtLeast(1)
+            val durationLabel = PomodoroTimerMath.formatDurationSummary(state.totalSeconds)
             val habitSuffix = state.selectedHabitName?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             val nextSeq = ++seqCounter
 
@@ -416,7 +433,7 @@ open class PomodoroStateHolder {
                 isRunning = false,
                 hasActiveSession = false,
                 completedEventId = state.completedEventId + 1L,
-                lastCompletedMessage = "Đã hoàn thành phiên ${state.mode.labelVi} ${completedMinutes} phút$habitSuffix!",
+                lastCompletedMessage = "Đã hoàn thành phiên ${state.mode.labelVi} $durationLabel$habitSuffix!",
                 commandSeq = nextSeq
             )
             return state

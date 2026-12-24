@@ -172,6 +172,13 @@ class HabitsViewModel(
         }
     }
 
+    fun archiveHabit(habit: HabitEntity) {
+        reminderScheduler.cancel(habit.id)
+        viewModelScope.launch {
+            repository.archiveHabit(habit.id)
+        }
+    }
+
     fun deleteHabit(habit: HabitEntity) {
         reminderScheduler.cancel(habit.id)
         viewModelScope.launch {

@@ -3,6 +3,8 @@
 
     <!-- Quyền thông báo trên Android 13+ (API 33+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Quyền tự động bật chế độ Không làm phiền khi chạy Pomodoro -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Quyền chạy nền Foreground Service cho Pomodoro Timer (Thành viên 1) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

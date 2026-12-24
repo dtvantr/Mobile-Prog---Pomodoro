@@ -31,6 +31,7 @@ import com.example.focusflow.R
 import com.example.focusflow.core.data.local.PomodoroMode
 import com.example.focusflow.core.data.preferences.AmbientSound
 import com.example.focusflow.core.data.preferences.UserPreferences
+import com.example.focusflow.core.dnd.FocusDndManager
 import com.example.focusflow.core.util.DateUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,8 @@ class PomodoroTimerService : Service() {
     private var chimePlayer: MediaPlayer? = null
     private var activeRingtone: Ringtone? = null
     private var isForegroundActive = false
+    private var autoDndEnabled = false
+    private val dndManager by lazy { FocusDndManager(this) }
 
     private val completionCoordinator by lazy {
         val appContainer = (application as FocusFlowApp).appContainer
@@ -82,7 +85,7 @@ class PomodoroTimerService : Service() {
                     val latestPrefs = runCatching {
                         appContainer.preferencesRepository.userPreferencesFlow.first()
                     }.getOrDefault(UserPreferences())
-                    PomodoroTimerMath.minutesForMode(completedMode, latestPrefs) * 60
+                    PomodoroTimerMath.secondsForMode(completedMode, latestPrefs)
                 }
             },
             habitExists = { habitId ->
@@ -97,6 +100,13 @@ class PomodoroTimerService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureCompletionChannel()
+        val prefsRepo = (application as FocusFlowApp).appContainer.preferencesRepository
+        serviceScope.launch {
+            prefsRepo.userPreferencesFlow.collect { prefs ->
+                autoDndEnabled = prefs.autoDndEnabled
+                syncDndState()
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -145,6 +155,7 @@ class PomodoroTimerService : Service() {
         countdownJob = null
         releaseAmbientPlayer()
         releaseChimePlayer()
+        dndManager.syncForFocusSession(shouldEnableDnd = false)
         isForegroundActive = false
         serviceScope.cancel()
         super.onDestroy()
@@ -189,6 +200,7 @@ class PomodoroTimerService : Service() {
         pendingStopJob = null
         releaseChimePlayer()
         enterForeground()
+        syncDndState()
         syncAmbientPlayer(snapshotToRun.ambientSound, snapshotToRun.ambientVolume, shouldPlay = true)
         startCountdownLoop(snapshotToRun.sessionToken)
     }
@@ -223,6 +235,7 @@ class PomodoroTimerService : Service() {
         pendingStopJob = null
         releaseChimePlayer()
         enterForeground()
+        syncDndState()
         syncAmbientPlayer(snap.ambientSound, snap.ambientVolume, shouldPlay = true)
         startCountdownLoop(snap.sessionToken)
     }
@@ -241,6 +254,7 @@ class PomodoroTimerService : Service() {
         countdownJob?.cancel()
         countdownJob = null
         pauseAmbientPlayer()
+        syncDndState()
         if (current.hasActiveSession) {
             enterForeground()
         } else {
@@ -266,6 +280,7 @@ class PomodoroTimerService : Service() {
         countdownJob = null
         releaseAmbientPlayer()
         releaseChimePlayer()
+        dndManager.syncForFocusSession(shouldEnableDnd = false)
         stopForegroundSafely()
     }
 
@@ -350,12 +365,13 @@ class PomodoroTimerService : Service() {
         completionCoordinator.completeSession(
             expectedSessionToken = expectedSessionToken,
             onClaimed = { claimedSnapshot, completedMinutes ->
+                dndManager.syncForFocusSession(shouldEnableDnd = false)
                 releaseAmbientPlayer()
                 dropForegroundBannerImmediately()
                 vibrateCompletion()
                 showCompletionNotification(
                     mode = claimedSnapshot.mode,
-                    completedMinutes = completedMinutes,
+                    completedSeconds = claimedSnapshot.totalSeconds,
                     habitName = claimedSnapshot.selectedHabitName
                 )
                 playCompletionChime {
@@ -369,6 +385,15 @@ class PomodoroTimerService : Service() {
                 }
             }
         )
+    }
+
+    private fun syncDndState() {
+        val snap = PomodoroRuntimeStore.snapshot.value
+        val shouldEnable = autoDndEnabled &&
+            snap.hasActiveSession &&
+            snap.isRunning &&
+            snap.mode == PomodoroMode.FOCUS
+        dndManager.syncForFocusSession(shouldEnableDnd = shouldEnable)
     }
 
     private fun syncAmbientPlayer(sound: AmbientSound, volume: Float, shouldPlay: Boolean) {
@@ -639,7 +664,7 @@ class PomodoroTimerService : Service() {
 
     private fun showCompletionNotification(
         mode: PomodoroMode,
-        completedMinutes: Int,
+        completedSeconds: Int,
         habitName: String?
     ) {
         if (!hasNotificationPermission()) return
@@ -652,8 +677,9 @@ class PomodoroTimerService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val durationLabel = PomodoroTimerMath.formatDurationSummary(completedSeconds)
         val body = buildString {
-            append("Bạn đã hoàn thành ${completedMinutes} phút (${mode.labelVi})")
+            append("Bạn đã hoàn thành $durationLabel (${mode.labelVi})")
             if (!habitName.isNullOrBlank()) {
                 append(" • $habitName")
             }

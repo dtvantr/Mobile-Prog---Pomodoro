@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -230,18 +232,38 @@ fun HabitsScreen(
     habitPendingDelete?.let { habit ->
         AlertDialog(
             onDismissRequest = { habitPendingDelete = null },
-            title = { Text("Xóa thói quen?") },
-            text = { Text("Bạn có chắc muốn xóa \"${habit.name}\"? Lịch sử tick thói quen này cũng sẽ bị xóa.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteHabit(habit)
-                        habitPendingDelete = null
+            title = { Text("Xử lý \"${habit.name}\"?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "• Lưu trữ: Ẩn khỏi danh sách hằng ngày và tắt nhắc nhở, nhưng vẫn giữ toàn bộ dữ liệu trên Thống kê (dùng khi đã hoàn thành mục tiêu).\n" +
+                            "• Xóa vĩnh viễn: Xóa sạch khỏi hệ thống (dùng khi tạo nhầm hoặc tạo thừa).",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.archiveHabit(habit)
+                            habitPendingDelete = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Lưu trữ (giữ thống kê)")
                     }
-                ) {
-                    Text("Xóa")
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.deleteHabit(habit)
+                            habitPendingDelete = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Xóa vĩnh viễn")
+                    }
                 }
             },
+            confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { habitPendingDelete = null }) {
                     Text("Hủy")

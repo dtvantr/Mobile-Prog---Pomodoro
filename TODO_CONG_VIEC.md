@@ -69,10 +69,10 @@ Tài liệu này tổng hợp **những gì đã có sẵn trong khung** và **c
   - Thêm `pointerInput { detectTapGestures(...) }` cho `WeeklyFocusBarChart` để khi chạm vào một cột sẽ nổi bật cột đó và hiện thẻ Tooltip (*Ngày, số phút, số phiên*).
   - Tương tác chạm vào ô trên `HabitHeatmapGrid` để hiện ngày tương ứng và tỉ lệ hoàn thành thói quen ngày đó; thêm chú thích màu (*Ít -> Nhiều*).
 - [x] **Bộ lọc lịch sử phiên tập trung (`StatsScreen.kt` & `StatsViewModel.kt`):**
-  - Thêm `FilterChip` lọc danh sách phiên gần đây theo chế độ (*Tất cả / Tập trung / Nghỉ*) hoặc theo tên thói quen.
-- [x] **Mở rộng Sao lưu & Báo cáo (`BackupManager.kt` & `SettingsScreen.kt`):**
-  - Validate dữ liệu chặt chẽ khi Import JSON (tránh crash nếu chọn nhầm file JSON khác cấu trúc), có hộp thoại xác nhận trước khi ghi đè dữ liệu hiện tại.
-  - *(Tùy chọn nâng cao)* Thêm nút **Xuất báo cáo CSV** để mở xem nhanh bằng Excel/Google Sheets.
+  - Thêm `FilterChip` lọc danh sách phiên gần đây theo chế độ (*Tất cả / Tập trung / Nghỉ ngơi*).
+- [x] **Chế độ Không làm phiền & Trải nghiệm thực tế (`FocusDndManager.kt`, `SettingsScreen.kt`):**
+  - Tích hợp công tắc **Tự động bật Không làm phiền (DND)** khi chạy phiên Tập trung và tự khôi phục trạng thái ban đầu khi tạm dừng, dừng hoặc hết giờ (kèm kiểm tra quyền `ACCESS_NOTIFICATION_POLICY`).
+  - Hỗ trợ lưu trữ thói quen đã hoàn thành (giữ lịch sử Heatmap) bên cạnh nút xóa vĩnh viễn.
 - [x] **Kiểm tra trải nghiệm tổng thể (`core/`):**
   - Kiểm tra thông báo nếu người dùng từ chối quyền `POST_NOTIFICATIONS` trên Android 13+.
   - Rà soát Dark Mode và xoay màn hình ngang/dọc ở cả 4 tab xem có bị mất chữ hay tràn bố cục không.

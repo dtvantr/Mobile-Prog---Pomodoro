@@ -17,7 +17,6 @@ class StatsViewModel(
 ) : ViewModel() {
 
     private val modeFilterFlow = MutableStateFlow(HistoryModeFilter.ALL)
-    private val habitFilterIdFlow = MutableStateFlow<Long?>(null)
     private val selectedBarIndexFlow = MutableStateFlow<Int?>(null)
     private val selectedHeatmapIndexFlow = MutableStateFlow<Int?>(null)
     private val isHistoryExpandedFlow = MutableStateFlow(false)
@@ -31,7 +30,7 @@ class StatsViewModel(
         val todayIso = DateUtils.toIsoString(today)
 
         val dataFlow = combine(
-            repository.observeActiveHabits(),
+            repository.observeAllHabits(),
             repository.observeLogsBetween(startHeatmap, todayIso),
             repository.observeAllSessions()
         ) { habits, logs, sessions ->
@@ -40,12 +39,11 @@ class StatsViewModel(
 
         val uiControlsFlow = combine(
             modeFilterFlow,
-            habitFilterIdFlow,
             selectedBarIndexFlow,
             selectedHeatmapIndexFlow,
             isHistoryExpandedFlow
-        ) { modeFilter, habitFilterId, barIndex, heatmapIndex, expanded ->
-            UiControls(modeFilter, habitFilterId, barIndex, heatmapIndex, expanded)
+        ) { modeFilter, barIndex, heatmapIndex, expanded ->
+            UiControls(modeFilter, barIndex, heatmapIndex, expanded)
         }
 
         viewModelScope.launch {
@@ -56,22 +54,9 @@ class StatsViewModel(
                     sessions = sessions,
                     today = DateUtils.today()
                 )
-                val habitNameById = habits.associate { it.id to it.name }
-                val activeHabitFilter = if (
-                    controls.habitFilterId != null &&
-                    controls.habitFilterId != StatsCalculator.HABIT_FILTER_FREE &&
-                    !habitNameById.containsKey(controls.habitFilterId)
-                ) {
-                    null
-                } else {
-                    controls.habitFilterId
-                }
-
                 val matchedSessions = StatsCalculator.filterSessions(
                     sessions = sessions,
-                    habitNameById = habitNameById,
-                    modeFilter = controls.modeFilter,
-                    habitFilterId = activeHabitFilter
+                    modeFilter = controls.modeFilter
                 )
                 val limit = if (controls.isHistoryExpanded) matchedSessions.size else DEFAULT_HISTORY_LIMIT
 
@@ -86,9 +71,7 @@ class StatsViewModel(
                     selectedBarIndex = controls.selectedBarIndex?.takeIf { it in analytics.weeklyBars.indices },
                     heatmapCells = analytics.heatmapCells,
                     selectedHeatmapIndex = controls.selectedHeatmapIndex?.takeIf { it in analytics.heatmapCells.indices },
-                    availableHabits = habits,
                     modeFilter = controls.modeFilter,
-                    selectedHabitFilterId = activeHabitFilter,
                     totalMatchedSessions = matchedSessions.size,
                     visibleSessions = matchedSessions.take(limit),
                     isHistoryExpanded = controls.isHistoryExpanded
@@ -111,17 +94,12 @@ class StatsViewModel(
         modeFilterFlow.value = filter
     }
 
-    fun updateHabitFilter(habitId: Long?) {
-        habitFilterIdFlow.value = habitId
-    }
-
     fun toggleHistoryExpanded() {
         isHistoryExpandedFlow.value = !isHistoryExpandedFlow.value
     }
 
     private data class UiControls(
         val modeFilter: HistoryModeFilter,
-        val habitFilterId: Long?,
         val selectedBarIndex: Int?,
         val selectedHeatmapIndex: Int?,
         val isHistoryExpanded: Boolean

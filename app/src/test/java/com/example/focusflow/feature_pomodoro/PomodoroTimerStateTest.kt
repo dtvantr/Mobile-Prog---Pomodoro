@@ -78,6 +78,45 @@ class PomodoroTimerStateTest {
     }
 
     @Test
+    fun `secondsForMode and formatDurationSummary support sub-minute demo durations`() {
+        val demoPrefs = UserPreferences(focusSeconds = 10, shortBreakSeconds = 5, longBreakSeconds = 8)
+        assertEquals(10, PomodoroTimerMath.secondsForMode(PomodoroMode.FOCUS, demoPrefs))
+        assertEquals(5, PomodoroTimerMath.secondsForMode(PomodoroMode.SHORT_BREAK, demoPrefs))
+        assertEquals(8, PomodoroTimerMath.secondsForMode(PomodoroMode.LONG_BREAK, demoPrefs))
+
+        assertEquals("10 giây", PomodoroTimerMath.formatDurationSummary(10))
+        assertEquals("25 phút", PomodoroTimerMath.formatDurationSummary(25 * 60))
+        assertEquals("1p 30s", PomodoroTimerMath.formatDurationSummary(90))
+    }
+
+    @Test
+    fun `sub-minute demo session formats completion message in seconds and saves cleanly`() = runBlocking {
+        val holder = PomodoroStateHolder()
+        val persisted = mutableListOf<Int>()
+        val coordinator = PomodoroCompletionCoordinator(
+            stateHolder = holder,
+            persistSession = { _, _, durationMinutes -> persisted.add(durationMinutes) },
+            resolveResetSeconds = { 10 }
+        )
+
+        val started = holder.applyStarted(
+            mode = PomodoroMode.FOCUS,
+            totalSeconds = 10,
+            remainingSeconds = 10,
+            habitId = null,
+            habitName = null,
+            ambientSound = AmbientSound.NONE,
+            ambientVolume = 0.5f
+        )
+
+        val outcome = coordinator.completeSession(started.sessionToken)
+        assertTrue(outcome is CompletionOutcome.Completed)
+        assertEquals(listOf(1), persisted)
+        assertTrue(holder.snapshot.value.lastCompletedMessage!!.contains("10 giây"))
+        assertEquals(10, holder.snapshot.value.remainingSeconds)
+    }
+
+    @Test
     fun `stateHolder lifecycle start pause resume tick stop and complete`() {
         val holder = PomodoroStateHolder()
 

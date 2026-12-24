@@ -44,7 +44,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.focusflow.core.data.local.PomodoroMode
 import com.example.focusflow.core.di.AppContainer
 import com.example.focusflow.core.util.DateUtils
-import com.example.focusflow.feature_stats.domain.StatsCalculator
 import kotlin.math.roundToInt
 
 @Composable
@@ -100,11 +99,10 @@ fun StatsScreen(
             onSelectCell = viewModel::selectHeatmapCell
         )
 
-        // Lịch sử phiên tập trung có bộ lọc chế độ & thói quen
+        // Lịch sử phiên tập trung có bộ lọc chế độ
         SessionHistoryCard(
             state = state,
             onModeFilterChange = viewModel::updateModeFilter,
-            onHabitFilterChange = viewModel::updateHabitFilter,
             onToggleExpand = viewModel::toggleHistoryExpanded
         )
     }
@@ -492,7 +490,6 @@ private fun HabitHeatmapGrid(
 private fun SessionHistoryCard(
     state: StatsUiState,
     onModeFilterChange: (HistoryModeFilter) -> Unit,
-    onHabitFilterChange: (Long?) -> Unit,
     onToggleExpand: () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -531,37 +528,11 @@ private fun SessionHistoryCard(
                 }
             }
 
-            // Lọc theo thói quen
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = state.selectedHabitFilterId == null,
-                    onClick = { onHabitFilterChange(null) },
-                    label = { Text("Mọi thói quen") }
-                )
-                FilterChip(
-                    selected = state.selectedHabitFilterId == StatsCalculator.HABIT_FILTER_FREE,
-                    onClick = { onHabitFilterChange(StatsCalculator.HABIT_FILTER_FREE) },
-                    label = { Text("Tự do") }
-                )
-                state.availableHabits.forEach { habit ->
-                    FilterChip(
-                        selected = state.selectedHabitFilterId == habit.id,
-                        onClick = { onHabitFilterChange(habit.id) },
-                        label = { Text(habit.name) }
-                    )
-                }
-            }
-
             Spacer(modifier = Modifier.height(8.dp))
 
             if (state.visibleSessions.isEmpty()) {
-                val emptyText = if (state.modeFilter == HistoryModeFilter.ALL && state.selectedHabitFilterId == null) {
-                    "Chưa có phiên nào được ghi nhận. Bạn có thể nạp dữ liệu Demo ở tab Cài đặt."
+                val emptyText = if (state.modeFilter == HistoryModeFilter.ALL) {
+                    "Chưa có phiên nào được ghi nhận. Hãy hoàn thành một phiên ở tab Tập trung."
                 } else {
                     "Không có phiên nào khớp với bộ lọc đang chọn."
                 }
@@ -589,12 +560,12 @@ private fun SessionHistoryCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.habitName ?: "Tập trung tự do",
+                                text = "Phiên $modeLabel",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "$dateText • $timeText • $modeLabel",
+                                text = "$dateText • $timeText",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

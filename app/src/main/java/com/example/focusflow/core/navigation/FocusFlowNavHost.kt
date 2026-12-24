@@ -56,9 +56,9 @@ enum class FocusFlowTab(
 @Composable
 fun FocusFlowNavHost(
     appContainer: AppContainer,
+    modifier: Modifier = Modifier,
     hasNotificationPermission: Boolean = true,
-    onOpenNotificationSettings: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onOpenNotificationSettings: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()

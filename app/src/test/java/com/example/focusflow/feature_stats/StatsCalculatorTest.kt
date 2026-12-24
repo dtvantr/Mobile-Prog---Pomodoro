@@ -25,10 +25,10 @@ class StatsCalculatorTest {
             HabitLogEntity(id = 3L, habitId = 1L, date = "2026-12-21")
         )
         val sessions = listOf(
-            PomodoroSessionEntity(id = 1L, habitId = 1L, mode = PomodoroMode.FOCUS.name, durationMinutes = 25, date = "2026-12-22"),
+            PomodoroSessionEntity(id = 1L, habitId = null, mode = PomodoroMode.FOCUS.name, durationMinutes = 25, date = "2026-12-22"),
             PomodoroSessionEntity(id = 2L, habitId = null, mode = PomodoroMode.FOCUS.name, durationMinutes = 25, date = "2026-12-22"),
-            PomodoroSessionEntity(id = 3L, habitId = 1L, mode = PomodoroMode.SHORT_BREAK.name, durationMinutes = 5, date = "2026-12-22"),
-            PomodoroSessionEntity(id = 4L, habitId = 2L, mode = PomodoroMode.FOCUS.name, durationMinutes = 30, date = "2026-12-20")
+            PomodoroSessionEntity(id = 3L, habitId = null, mode = PomodoroMode.SHORT_BREAK.name, durationMinutes = 5, date = "2026-12-22"),
+            PomodoroSessionEntity(id = 4L, habitId = null, mode = PomodoroMode.FOCUS.name, durationMinutes = 30, date = "2026-12-20")
         )
 
         val result = StatsCalculator.computeAnalytics(habits, logs, sessions, today)
@@ -46,32 +46,46 @@ class StatsCalculatorTest {
     }
 
     @Test
-    fun `filterSessions filters by mode and habit correctly`() {
+    fun `filterSessions filters by mode correctly`() {
         val sessions = listOf(
-            PomodoroSessionEntity(id = 1L, habitId = 1L, mode = PomodoroMode.FOCUS.name, durationMinutes = 25, date = "2026-12-22"),
+            PomodoroSessionEntity(id = 1L, habitId = null, mode = PomodoroMode.FOCUS.name, durationMinutes = 25, date = "2026-12-22"),
             PomodoroSessionEntity(id = 2L, habitId = null, mode = PomodoroMode.FOCUS.name, durationMinutes = 25, date = "2026-12-22"),
-            PomodoroSessionEntity(id = 3L, habitId = 1L, mode = PomodoroMode.SHORT_BREAK.name, durationMinutes = 5, date = "2026-12-22"),
-            PomodoroSessionEntity(id = 4L, habitId = 2L, mode = PomodoroMode.LONG_BREAK.name, durationMinutes = 15, date = "2026-12-21")
+            PomodoroSessionEntity(id = 3L, habitId = null, mode = PomodoroMode.SHORT_BREAK.name, durationMinutes = 5, date = "2026-12-22"),
+            PomodoroSessionEntity(id = 4L, habitId = null, mode = PomodoroMode.LONG_BREAK.name, durationMinutes = 15, date = "2026-12-21")
         )
-        val habitNames = mapOf(1L to "Code Kotlin", 2L to "Doc sach")
 
-        val focusOnly = StatsCalculator.filterSessions(sessions, habitNames, HistoryModeFilter.FOCUS, null)
+        val all = StatsCalculator.filterSessions(sessions, HistoryModeFilter.ALL)
+        assertEquals(4, all.size)
+
+        val focusOnly = StatsCalculator.filterSessions(sessions, HistoryModeFilter.FOCUS)
         assertEquals(2, focusOnly.size)
 
-        val breakOnly = StatsCalculator.filterSessions(sessions, habitNames, HistoryModeFilter.BREAK, null)
+        val breakOnly = StatsCalculator.filterSessions(sessions, HistoryModeFilter.BREAK)
         assertEquals(2, breakOnly.size)
+    }
 
-        val freeOnly = StatsCalculator.filterSessions(
-            sessions,
-            habitNames,
-            HistoryModeFilter.ALL,
-            StatsCalculator.HABIT_FILTER_FREE
+    @Test
+    fun `archived habits keep heatmap history while excluding from today active quota`() {
+        val habits = listOf(
+            HabitEntity(id = 1L, name = "Active Habit", isArchived = false),
+            HabitEntity(id = 2L, name = "Completed Goal", isArchived = true)
         )
-        assertEquals(1, freeOnly.size)
-        assertEquals(2L, freeOnly.first().session.id)
+        val logs = listOf(
+            HabitLogEntity(id = 1L, habitId = 1L, date = "2026-12-22"),
+            HabitLogEntity(id = 2L, habitId = 2L, date = "2026-12-21"),
+            HabitLogEntity(id = 3L, habitId = 2L, date = "2026-12-22")
+        )
 
-        val habit1Focus = StatsCalculator.filterSessions(sessions, habitNames, HistoryModeFilter.FOCUS, 1L)
-        assertEquals(1, habit1Focus.size)
-        assertEquals("Code Kotlin", habit1Focus.first().habitName)
+        val result = StatsCalculator.computeAnalytics(habits, logs, emptyList(), today)
+
+        // Chỉ tiêu hôm nay chỉ tính thói quen đang hoạt động (1/1)
+        assertEquals(1, result.todayHabitsTotal)
+        assertEquals(1, result.todayHabitsCompleted)
+
+        // Heatmap ngày hôm qua vẫn giữ dữ liệu của thói quen đã lưu trữ
+        val yesterdayCell = result.heatmapCells[result.heatmapCells.lastIndex - 1]
+        assertEquals(1, yesterdayCell.completedCount)
+        assertEquals(2, yesterdayCell.totalHabits)
+        assertEquals(0.5f, yesterdayCell.completionRatio, 0.001f)
     }
 }

@@ -57,7 +57,7 @@ class PomodoroViewModel(
                 latestPrefs = prefs
                 latestHabits = habits
                 val engineSnap = engineController.snapshot.value
-                val defaultSec = PomodoroTimerMath.minutesForMode(engineSnap.mode, prefs) * 60
+                val defaultSec = PomodoroTimerMath.secondsForMode(engineSnap.mode, prefs)
                 val selectedHabitName = engineSnap.selectedHabitId
                     ?.let { id -> habits.firstOrNull { it.id == id }?.name }
                 val allowAudioSync = !isDraggingVolume && audioPersistJob?.isActive != true
@@ -71,13 +71,14 @@ class PomodoroViewModel(
             }
         }
 
-        // Hợp nhất trạng thái Service, thói quen và thống kê hôm nay ra UI không gây trễ DataStore lên Slider
+        // Hợp nhất trạng thái Service, thói quen, cài đặt DND và thống kê hôm nay ra UI không gây trễ DataStore lên Slider
         viewModelScope.launch {
             combine(
                 repository.observeActiveHabits(),
                 repository.observeSessionsSince(DateUtils.todayIso()),
-                engineController.snapshot
-            ) { habits, todaySessions, engine ->
+                engineController.snapshot,
+                preferencesRepository.userPreferencesFlow
+            ) { habits, todaySessions, engine, prefs ->
                 val currentDayIso = DateUtils.todayIso()
                 val focusCount = todaySessions.count {
                     it.date == currentDayIso && it.mode == PomodoroMode.FOCUS.name
@@ -97,6 +98,10 @@ class PomodoroViewModel(
                     selectedHabitName = habitName,
                     ambientSound = engine.ambientSound,
                     ambientVolume = engine.ambientVolume,
+                    autoDndEnabled = prefs.autoDndEnabled,
+                    focusSeconds = prefs.focusSeconds,
+                    shortBreakSeconds = prefs.shortBreakSeconds,
+                    longBreakSeconds = prefs.longBreakSeconds,
                     todayFocusSessions = focusCount,
                     completedEventId = engine.completedEventId,
                     completedMessage = engine.lastCompletedMessage
@@ -108,8 +113,22 @@ class PomodoroViewModel(
     }
 
     fun selectMode(mode: PomodoroMode) {
-        val defaultSeconds = PomodoroTimerMath.minutesForMode(mode, latestPrefs) * 60
+        val defaultSeconds = PomodoroTimerMath.secondsForMode(mode, latestPrefs)
         engineController.stopAndReset(mode, defaultSeconds)
+    }
+
+    fun updateDurationsSeconds(
+        focusSeconds: Int,
+        shortBreakSeconds: Int,
+        longBreakSeconds: Int
+    ) {
+        viewModelScope.launch {
+            preferencesRepository.updatePomodoroDurationsSeconds(
+                focusSeconds = focusSeconds,
+                shortBreakSeconds = shortBreakSeconds,
+                longBreakSeconds = longBreakSeconds
+            )
+        }
     }
 
     fun selectHabit(habitId: Long?) {
@@ -152,7 +171,7 @@ class PomodoroViewModel(
 
     fun resetTimer() {
         val mode = _uiState.value.mode
-        val defaultSeconds = PomodoroTimerMath.minutesForMode(mode, latestPrefs) * 60
+        val defaultSeconds = PomodoroTimerMath.secondsForMode(mode, latestPrefs)
         engineController.stopAndReset(mode, defaultSeconds)
     }
 

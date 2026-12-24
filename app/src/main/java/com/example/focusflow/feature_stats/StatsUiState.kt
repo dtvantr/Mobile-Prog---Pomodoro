@@ -1,6 +1,5 @@
 package com.example.focusflow.feature_stats
 
-import com.example.focusflow.core.data.local.HabitEntity
 import com.example.focusflow.core.data.local.PomodoroSessionEntity
 import java.time.LocalDate
 
@@ -26,8 +25,7 @@ data class HeatmapCell(
 )
 
 data class SessionHistoryItem(
-    val session: PomodoroSessionEntity,
-    val habitName: String?
+    val session: PomodoroSessionEntity
 )
 
 data class StatsUiState(
@@ -41,9 +39,7 @@ data class StatsUiState(
     val selectedBarIndex: Int? = null,
     val heatmapCells: List<HeatmapCell> = emptyList(),
     val selectedHeatmapIndex: Int? = null,
-    val availableHabits: List<HabitEntity> = emptyList(),
     val modeFilter: HistoryModeFilter = HistoryModeFilter.ALL,
-    val selectedHabitFilterId: Long? = null,
     val totalMatchedSessions: Int = 0,
     val visibleSessions: List<SessionHistoryItem> = emptyList(),
     val isHistoryExpanded: Boolean = false

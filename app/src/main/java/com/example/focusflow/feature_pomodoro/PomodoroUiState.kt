@@ -18,6 +18,10 @@ data class PomodoroUiState(
     val selectedHabitName: String? = null,
     val ambientSound: AmbientSound = AmbientSound.NONE,
     val ambientVolume: Float = 0.5f,
+    val autoDndEnabled: Boolean = false,
+    val focusSeconds: Int = 25 * 60,
+    val shortBreakSeconds: Int = 5 * 60,
+    val longBreakSeconds: Int = 15 * 60,
     val todayFocusSessions: Int = 0,
     val completedEventId: Long = 0L,
     val completedMessage: String? = null

@@ -17,7 +17,13 @@ class FocusFlowRepository(private val database: AppDatabase) {
 
     fun observeActiveHabits(): Flow<List<HabitEntity>> = habitDao.observeActiveHabits()
 
+    fun observeAllHabits(): Flow<List<HabitEntity>> = habitDao.observeAllHabits()
+
     suspend fun getHabitById(habitId: Long): HabitEntity? = habitDao.getHabitById(habitId)
+
+    suspend fun archiveHabit(habitId: Long) {
+        habitDao.archiveHabitById(habitId)
+    }
 
     suspend fun upsertHabit(habit: HabitEntity): Long {
         return if (habit.id == 0L) {
@@ -115,67 +121,37 @@ class FocusFlowRepository(private val database: AppDatabase) {
     }
 
     /**
-     * Seeds demo data when database has no habits yet. Returns true if data was seeded.
+     * Seeds demo data when database has no habits or sessions yet. Returns true if data was seeded.
      */
     suspend fun seedDemoData(): Boolean {
         val existingHabits = habitDao.getAllHabitsOnce()
-        if (existingHabits.isNotEmpty()) return false
+        val existingSessions = pomodoroDao.getAllSessionsOnce()
+        if (existingHabits.isNotEmpty() || existingSessions.isNotEmpty()) return false
 
+        val dataset = DemoDataBuilder.build()
         database.withTransaction {
-            val h1 = habitDao.insertHabit(
-                HabitEntity(
-                    name = "Học Android & Kotlin",
-                    description = "Thực hành Compose 45 phút mỗi ngày",
-                    iconKey = "code",
-                    colorHex = 0xFF4F46E5,
-                    targetDaysMask = "1111110"
+            val insertedIds = dataset.habits.map { habitDao.insertHabit(it) }
+            dataset.logs.forEach { logSpec ->
+                val habitId = insertedIds.getOrNull(logSpec.habitIndex) ?: return@forEach
+                habitDao.insertLog(
+                    HabitLogEntity(
+                        habitId = habitId,
+                        date = logSpec.date,
+                        completedAt = logSpec.completedAt
+                    )
                 )
-            )
-            val h2 = habitDao.insertHabit(
-                HabitEntity(
-                    name = "Đọc sách chuyên ngành",
-                    description = "Ít nhất 20 trang trước khi ngủ",
-                    iconKey = "book",
-                    colorHex = 0xFF059669,
-                    targetDaysMask = "1111111"
+            }
+            dataset.sessions.forEach { sessionSpec ->
+                val habitId = sessionSpec.habitIndex?.let { insertedIds.getOrNull(it) }
+                pomodoroDao.insertSession(
+                    PomodoroSessionEntity(
+                        habitId = habitId,
+                        mode = sessionSpec.mode.name,
+                        durationMinutes = sessionSpec.durationMinutes,
+                        date = sessionSpec.date,
+                        completedAt = sessionSpec.completedAt
+                    )
                 )
-            )
-            val h3 = habitDao.insertHabit(
-                HabitEntity(
-                    name = "Uống đủ 2L nước",
-                    description = "Giữ tập trung và sức khỏe",
-                    iconKey = "water",
-                    colorHex = 0xFF0284C7,
-                    targetDaysMask = "1111111"
-                )
-            )
-
-            val recentDays = DateUtils.lastNDays(14)
-            recentDays.forEachIndexed { idx, day ->
-                val iso = DateUtils.toIsoString(day)
-                if (idx % 2 == 0 || idx >= 10) {
-                    habitDao.insertLog(HabitLogEntity(habitId = h1, date = iso))
-                }
-                if (idx >= 8) {
-                    habitDao.insertLog(HabitLogEntity(habitId = h2, date = iso))
-                }
-                if (idx % 3 != 0) {
-                    habitDao.insertLog(HabitLogEntity(habitId = h3, date = iso))
-                }
-                if (idx >= 7) {
-                    val count = (idx % 3) + 1
-                    repeat(count) { sessionIndex ->
-                        pomodoroDao.insertSession(
-                            PomodoroSessionEntity(
-                                habitId = if (sessionIndex % 2 == 0) h1 else h2,
-                                mode = PomodoroMode.FOCUS.name,
-                                durationMinutes = 25,
-                                date = iso,
-                                completedAt = System.currentTimeMillis() - ((14 - idx) * 86_400_000L) + sessionIndex * 10_000L
-                            )
-                        )
-                    }
-                }
             }
         }
         return true
