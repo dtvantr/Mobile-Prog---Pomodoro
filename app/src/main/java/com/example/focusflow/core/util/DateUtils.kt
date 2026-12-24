@@ -1,12 +1,16 @@
 package com.example.focusflow.core.util
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 object DateUtils {
     private val isoFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     private val shortFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
+    private val fullFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+    private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun today(): LocalDate = LocalDate.now()
 
@@ -22,6 +26,12 @@ object DateUtils {
     }
 
     fun formatShortDate(date: LocalDate): String = date.format(shortFormatter)
+
+    fun formatFullDate(date: LocalDate): String = date.format(fullFormatter)
+
+    fun formatTimeFromMillis(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): String {
+        return Instant.ofEpochMilli(millis).atZone(zoneId).toLocalTime().format(timeFormatter)
+    }
 
     fun formatDayOfWeekVi(date: LocalDate): String = when (date.dayOfWeek) {
         DayOfWeek.MONDAY -> "T2"

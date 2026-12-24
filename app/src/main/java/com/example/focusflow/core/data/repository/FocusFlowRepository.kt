@@ -107,9 +107,19 @@ class FocusFlowRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun seedDemoData() {
+    suspend fun clearAllData() {
+        database.withTransaction {
+            pomodoroDao.clearAllSessions()
+            habitDao.clearAllHabits()
+        }
+    }
+
+    /**
+     * Seeds demo data when database has no habits yet. Returns true if data was seeded.
+     */
+    suspend fun seedDemoData(): Boolean {
         val existingHabits = habitDao.getAllHabitsOnce()
-        if (existingHabits.isNotEmpty()) return
+        if (existingHabits.isNotEmpty()) return false
 
         database.withTransaction {
             val h1 = habitDao.insertHabit(
@@ -168,5 +178,6 @@ class FocusFlowRepository(private val database: AppDatabase) {
                 }
             }
         }
+        return true
     }
 }

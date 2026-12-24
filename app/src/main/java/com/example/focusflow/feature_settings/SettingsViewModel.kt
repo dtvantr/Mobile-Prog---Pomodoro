@@ -40,14 +40,25 @@ class SettingsViewModel(
     fun updatePomodoroDurations(focus: Int, shortBreak: Int, longBreak: Int) {
         viewModelScope.launch {
             preferencesRepository.updatePomodoroDurations(focus, shortBreak, longBreak)
-            _uiState.update { it.copy(statusMessage = "Đã lưu thời gian Pomodoro") }
+            notifyMessage("Đã lưu thời gian Pomodoro")
         }
     }
 
     fun seedDemoData() {
         viewModelScope.launch {
-            repository.seedDemoData()
-            _uiState.update { it.copy(statusMessage = "Đã nạp dữ liệu mẫu (nếu DB đang trống)") }
+            val seeded = repository.seedDemoData()
+            if (seeded) {
+                notifyMessage("Đã nạp dữ liệu mẫu thành công!")
+            } else {
+                notifyMessage("Dữ liệu hiện đang có sẵn. Hãy xóa dữ liệu trước nếu muốn nạp lại mẫu.")
+            }
+        }
+    }
+
+    fun clearAllData() {
+        viewModelScope.launch {
+            repository.clearAllData()
+            notifyMessage("Đã xóa toàn bộ thói quen và lịch sử phiên.")
         }
     }
 
@@ -60,25 +71,63 @@ class SettingsViewModel(
         return BackupManager.toJsonString(payload)
     }
 
-    fun restoreFromBackupJson(json: String) {
+    suspend fun buildCsvReport(): String {
+        val payload = BackupPayload(
+            habits = repository.getAllHabitsOnce(),
+            logs = repository.getAllLogsOnce(),
+            sessions = repository.getAllSessionsOnce()
+        )
+        return BackupManager.toCsvReport(payload)
+    }
+
+    fun prepareRestoreFromJson(json: String) {
+        runCatching {
+            BackupManager.fromJsonString(json)
+        }.onSuccess { payload ->
+            _uiState.update {
+                it.copy(
+                    pendingRestore = PendingRestorePreview(
+                        payload = payload,
+                        habitsCount = payload.habits.size,
+                        logsCount = payload.logs.size,
+                        sessionsCount = payload.sessions.size
+                    )
+                )
+            }
+        }.onFailure { err ->
+            notifyMessage(err.message ?: "File JSON không hợp lệ.", isError = true)
+        }
+    }
+
+    fun confirmRestore() {
+        val preview = _uiState.value.pendingRestore ?: return
+        _uiState.update { it.copy(pendingRestore = null) }
+
         viewModelScope.launch {
             runCatching {
-                val payload = BackupManager.fromJsonString(json)
-                repository.replaceAllData(payload.habits, payload.logs, payload.sessions)
+                repository.replaceAllData(
+                    habits = preview.payload.habits,
+                    logs = preview.payload.logs,
+                    sessions = preview.payload.sessions
+                )
             }.onSuccess {
-                _uiState.update { it.copy(statusMessage = "Khôi phục dữ liệu thành công!") }
+                notifyMessage("Khôi phục dữ liệu thành công!")
             }.onFailure { err ->
-                _uiState.update { it.copy(statusMessage = "Lỗi khôi phục: ${err.message}") }
+                notifyMessage("Lỗi khôi phục: ${err.message}", isError = true)
             }
         }
     }
 
-    fun notifyMessage(message: String) {
-        _uiState.update { it.copy(statusMessage = message) }
+    fun cancelRestore() {
+        _uiState.update { it.copy(pendingRestore = null) }
+    }
+
+    fun notifyMessage(message: String, isError: Boolean = false) {
+        _uiState.update { it.copy(statusMessage = message, isErrorMessage = isError) }
     }
 
     fun clearMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
+        _uiState.update { it.copy(statusMessage = null, isErrorMessage = false) }
     }
 
     class Factory(

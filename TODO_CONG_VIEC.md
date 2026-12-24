@@ -65,15 +65,15 @@ Tài liệu này tổng hợp **những gì đã có sẵn trong khung** và **c
 - `SettingsScreen.kt` + `SettingsViewModel.kt` + `BackupManager.kt`: đổi Theme Sáng/Tối/Hệ thống & 4 Accent Color toàn app tức thì, chỉnh thời lượng Pomodoro, nút Nạp dữ liệu Demo, Export/Import JSON qua Storage Access Framework.
 
 ### Việc cần thực hiện tiếp
-- [ ] **Tương tác biểu đồ `Canvas` (`StatsScreen.kt`):**
+- [x] **Tương tác biểu đồ `Canvas` (`StatsScreen.kt`):**
   - Thêm `pointerInput { detectTapGestures(...) }` cho `WeeklyFocusBarChart` để khi chạm vào một cột sẽ nổi bật cột đó và hiện thẻ Tooltip (*Ngày, số phút, số phiên*).
   - Tương tác chạm vào ô trên `HabitHeatmapGrid` để hiện ngày tương ứng và tỉ lệ hoàn thành thói quen ngày đó; thêm chú thích màu (*Ít -> Nhiều*).
-- [ ] **Bộ lọc lịch sử phiên tập trung (`StatsScreen.kt` & `StatsViewModel.kt`):**
+- [x] **Bộ lọc lịch sử phiên tập trung (`StatsScreen.kt` & `StatsViewModel.kt`):**
   - Thêm `FilterChip` lọc danh sách phiên gần đây theo chế độ (*Tất cả / Tập trung / Nghỉ*) hoặc theo tên thói quen.
-- [ ] **Mở rộng Sao lưu & Báo cáo (`BackupManager.kt` & `SettingsScreen.kt`):**
+- [x] **Mở rộng Sao lưu & Báo cáo (`BackupManager.kt` & `SettingsScreen.kt`):**
   - Validate dữ liệu chặt chẽ khi Import JSON (tránh crash nếu chọn nhầm file JSON khác cấu trúc), có hộp thoại xác nhận trước khi ghi đè dữ liệu hiện tại.
   - *(Tùy chọn nâng cao)* Thêm nút **Xuất báo cáo CSV** để mở xem nhanh bằng Excel/Google Sheets.
-- [ ] **Kiểm tra trải nghiệm tổng thể (`core/`):**
+- [x] **Kiểm tra trải nghiệm tổng thể (`core/`):**
   - Kiểm tra thông báo nếu người dùng từ chối quyền `POST_NOTIFICATIONS` trên Android 13+.
   - Rà soát Dark Mode và xoay màn hình ngang/dọc ở cả 4 tab xem có bị mất chữ hay tràn bố cục không.
 
